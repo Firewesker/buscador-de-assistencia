@@ -17,16 +17,16 @@
       <h1 id="pageTitle">PC quebrou?</h1>
       <p>Digite o seu bairro ou cidade abaixo para encontrar as assistências técnicas na própria tela.</p>
 
-      <div class="input-group">
+      <form id="searchForm" class="input-group">
         <input type="text" id="userLocation" placeholder="Ex: Vinte e Cinco de Agosto, Duque de Caxias" autocomplete="off">
-        <button type="button">
+        <button type="submit">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="8"></circle>
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
           Buscar Assistências
         </button>
-      </div>
+      </form>
 
       <div id="loading" class="loading">
         Consultando o Google Maps...

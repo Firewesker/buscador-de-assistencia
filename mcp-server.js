@@ -37,6 +37,104 @@ const STATES = new Map([
 
 const SERVICE_CATALOG = [
   {
+    service: 'diagnóstico e reparo de monitor',
+    patterns: [
+      /\bmonitor\b/,
+      /\b(monitor|tela)\b.*\b(sem\s+sinal|sem\s+imagem|pisca\w*|flicker|linha\w*|mancha\w*|distorcid\w*|apag\w*)\b/,
+      /\b(sem\s+sinal|sem\s+imagem|pisca\w*|flicker|linha\w*|mancha\w*)\b.*\b(monitor|tela)\b/
+    ]
+  },
+  {
+    service: 'configuração e diagnóstico de roteador e rede Wi-Fi',
+    patterns: [
+      /\b(roteador|router|modem)\b/,
+      /\b(wifi|wi-fi|internet|rede)\b.*\b(cai\w*|lento|sem\s+conexao|nao\s+conecta|instavel|luz\s+vermelha|sem\s+internet)\b/,
+      /\b(sem\s+internet|sem\s+conexao|luz\s+vermelha|sinal\s+fraco)\b/
+    ]
+  },
+  {
+    service: 'reparo de placa-mãe',
+    patterns: [
+      /\bplaca\s+mae\b/,
+      /\bplaca\s+principal\b/,
+      /\bchipset\b/,
+      /\b(componente|capacitor|sinal)\b.*\b(queimad\w*|inchad\w*|placa)\b/,
+      /\bpc\b.*\b(nao liga|nao inicia|morre)\b/
+    ]
+  },
+  {
+    service: 'diagnóstico e reparo de processador',
+    patterns: [
+      /\b(processador|cpu)\b/,
+      /\b(pin\w*|socket|soket)\b.*\b(processador|placa)\b/,
+      /\b(pc|computador)\b.*\b(desliga|reinicia)\b.*\b(processador|cpu|temperatura)\b/
+    ]
+  },
+  {
+    service: 'reparo ou troca de fonte de alimentação',
+    patterns: [
+      /\bfonte\s+(de\s+alimentacao|atx|do\s+(pc|computador))\b/,
+      /\b(computador|pc)\b.*\b(nao liga|desliga|reinicia)\b/,
+      /\bfonte\b.*\b(queimad\w*|defeit\w*|barulh\w*|cheiro)\b/,
+      /\b24\s*pin\b/,
+      /\bcomputador\b.*\bcheira\b.*\b(queimado|eletrico)\b/
+    ]
+  },
+  {
+    service: 'diagnóstico e instalação de memória RAM',
+    patterns: [
+      /\b(memoria\s+ram|ram|modulo\s+de\s+memoria)\b/,
+      /\bbeep\w*\b/,
+      /\bpinos?\b.*\bmemoria\b/,
+      /\b(pc|computador)\b.*\b(inicia|liga)\b.*\b(memoria|ram)\b/
+    ]
+  },
+  {
+    service: 'diagnóstico e reparo de placa de vídeo',
+    patterns: [
+      /\b(placa\s+(de\s+)?video|gpu|geforce|radeon)\b/,
+      /\b(video|imagem)\b.*\b(artefato|distorcid\w*|sumiu|trepid)\b/,
+      /\btela\b.*\b(preta|sem\s+imagem|sem\s+video)\b.*\b(placa|gpu)\b/
+    ]
+  },
+  {
+    service: 'recuperação ou troca de armazenamento',
+    patterns: [
+      /\b(hd|ssd|disco\s+(rigido|m2|nvme)|armazenamento)\b/,
+      /\b(disco|hd|ssd)\b.*\b(batida|barulho|ruido|bad\s+sector|sem\s+detect|nao\s+detect)\b/,
+      /\bsmart\b/
+    ]
+  },
+  {
+    service: 'diagnóstico de falha de hardware',
+    patterns: [
+      /\bproblema\b.*\bhardware\b/,
+      /\bfalha\b.*\bhardware\b/,
+      /\bdefeito\b.*\bhardware\b/,
+      /\bhardware\b.*\b(nao\s+funciona|com\s+defeito|falhando)\b/
+    ]
+  },
+  {
+    service: 'diagnóstico e reparo de software e sistema operacional',
+    patterns: [
+      /\bproblema\b.*\bsoftware\b/,
+      /\bfalha\b.*\bsoftware\b/,
+      /\bsoftware\b.*\b(nao\s+funciona|com\s+defeito|falhando)\b/,
+      /\b(programa|aplicativo|driver|windows|linux)\b.*\b(erro|falha|nao\s+abre|nao\s+funciona|fecha\s+sozinho)\b/,
+      /\b(erro|falha)\b.*\b(programa|aplicativo|driver|windows|linux)\b/
+    ]
+  },
+  {
+    service: 'diagnóstico de tela azul e falhas de inicialização',
+    patterns: [
+      /\btela\s+azul\b/,
+      /\bbsod\b/,
+      /\b(tela|pc|computador|notebook)\b.*\b(reinici\w*|trav\w*|erro)\b/,
+      /\bstop\s+code\b/,
+      /\bcodigo\s+de\s+parada\b/
+    ]
+  },
+  {
     service: 'recuperação de dados de HD ou SSD',
     patterns: [/\brecuper\w*\b.*\b(dado|arquivo|hd|ssd|disco)\b/, /\b(dado|arquivo)\b.*\b(hd|ssd|disco)\b/]
   },
@@ -113,11 +211,14 @@ function normalizeText(text) {
 function mapService(report) {
   const normalizedReport = normalizeText(report);
   const match = SERVICE_CATALOG.find((item) =>
-    item.patterns.some((pattern) => pattern.test(normalizedReport))
+    normalizeText(item.service) === normalizedReport
+    || item.patterns.some((pattern) => pattern.test(normalizedReport))
   );
 
   if (!match) {
     return {
+      codigo: 'BUSCA_FORA_DO_ESCOPO',
+      erro: 'Só é possível buscar serviços de assistência técnica de informática. Descreva um problema de computador, notebook, impressora ou rede.',
       servico: null,
       confianca: 'baixa',
       precisa_esclarecimento: true,
@@ -183,12 +284,23 @@ server.registerTool(
       };
     }
 
+    const mappedService = mapService(servico);
+    if (!mappedService.servico) {
+      return {
+        ...textResult({
+          codigo: 'BUSCA_FORA_DO_ESCOPO',
+          erro: 'Só é possível buscar assistências técnicas de informática. Informe um serviço de computador, notebook, impressora ou rede.'
+        }),
+        isError: true
+      };
+    }
+
     const response = await fetch(PLACES_PROXY_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         location: `${cidade}, ${uf}`,
-        service: servico
+        service: mappedService.servico
       }),
       signal: AbortSignal.timeout(12_000)
     });

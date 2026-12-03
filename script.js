@@ -1,11 +1,12 @@
 document.addEventListener('DOMContentLoaded', function() {
-  const btn = document.querySelector('.input-group button');
-  if (btn) {
-    btn.addEventListener('click', executarBusca);
+  const searchForm = document.getElementById('searchForm');
+  if (searchForm) {
+    searchForm.addEventListener('submit', executarBusca);
   }
 });
 
-async function executarBusca() {
+async function executarBusca(event) {
+  event.preventDefault();
   const locationInput = document.getElementById('userLocation').value.trim();
   const loading = document.getElementById('loading');
   const resultsDiv = document.getElementById('results');

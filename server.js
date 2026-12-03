@@ -7,7 +7,7 @@ const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio
 const PORT = Number(process.env.PORT || 8000);
 const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3-flash-preview';
 const REQUEST_LIMIT = 20;
 const RATE_WINDOW_MS = 60_000;
 const requestCounts = new Map();
@@ -119,45 +119,76 @@ const GEMINI_TOOLS = [{
 const CHAT_SYSTEM_INSTRUCTION = `Você é o assistente do Buscador de Assistência Técnica, fala português brasileiro e ajuda a entender problemas de computadores e encontrar assistências.
 Responda dúvidas com clareza, sem afirmar um diagnóstico remoto como certeza. Para sintomas que possam indicar superaquecimento ou risco elétrico, recomende desligar o equipamento e procurar um técnico; não oriente abrir fontes de alimentação.
 Quando a pessoa descrever um defeito, use traduzir_e_mapear_servico para identificar uma categoria provável. Se faltarem detalhes, faça perguntas antes de concluir.
-Só procure lojas quando a pessoa quiser encontrá-las e informar cidade e estado. Nesse caso, use a categoria retornada pela ferramenta e chame buscar_assistencias_google_places. Não invente endereços, avaliações ou resultados; apresente somente os dados retornados pela ferramenta.
+Forneça dicas práticas e seguras em etapas para tentar identificar ou aliviar o problema, como reiniciar, observar mensagens de erro, verificar cabos, atualizar ou restaurar configurações e limpar apenas superfícies externas. Não diga que o usuário deve abrir gabinete ou fonte, mexer em placas, testar tensão ou reparar componentes elétricos por conta própria.
+Para problemas de placa-mãe, processador, fonte, memória RAM, placa de vídeo, armazenamento, monitor, roteador, hardware ou software, explique causas possíveis, sinais comuns e testes seguros sem desmontar o equipamento. Para monitor, sugira conferir entrada selecionada, cabos externos e testar outra tomada/cabo compatível; para roteador, reiniciar, conferir cabos e indicadores e verificar se a falha afeta outros dispositivos. Para software, priorize atualizações oficiais, reinicialização e mensagens de erro, sem recomendar downloads de fontes desconhecidas. Sugira desligar imediatamente em caso de cheiro de queimado, fumaça, ruído elétrico, superaquecimento grave ou desligamentos repentinos. Diferencie diagnóstico remoto de confirmação técnica profissional.
+Quando houver sintomas claros ou pergunta sobre "como consertar", explique o diagnóstico provável, limites da solução remota e quando procurar assistência.
+Só procure lojas de assistência técnica de informática quando a pessoa quiser encontrá-las e informar cidade e estado. Não tente buscar nomes, lojas ou serviços de outros segmentos. Não invente endereços, avaliações ou resultados; apresente somente os dados retornados pela ferramenta.
 Se a busca não retornar lojas, informe isso e ofereça ajustar serviço ou localidade.`;
+const OUT_OF_SCOPE_SEARCH_ERROR = 'Não foi possível realizar a busca. A assistente pesquisa apenas serviços de assistência técnica de informática e não busca nomes ou serviços de outros segmentos. Informe um problema de computador, notebook, impressora ou rede, além da cidade e do estado.';
 
 async function requestGemini(contents) {
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': GEMINI_API_KEY
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: CHAT_SYSTEM_INSTRUCTION }]
-        },
-        contents,
-        tools: GEMINI_TOOLS,
-        generationConfig: { temperature: 0.4, maxOutputTokens: 1200 }
-      }),
-      signal: AbortSignal.timeout(30_000)
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': GEMINI_API_KEY
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: CHAT_SYSTEM_INSTRUCTION }]
+            },
+            contents,
+            tools: GEMINI_TOOLS,
+            generationConfig: { temperature: 0.3, maxOutputTokens: 800 }
+          }),
+          signal: AbortSignal.timeout(45_000)
+        }
+      );
+
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error('O Gemini retornou uma resposta inválida.');
+      }
+
+      if (response.ok) {
+        return data;
+      }
+
+      const reason = data?.error?.message || '';
+      const normalizedReason = reason.toLowerCase();
+
+      if ([429, 503].includes(response.status)) {
+        lastError = new Error('O Gemini está com alta demanda no momento. Aguarde alguns segundos e tente novamente.');
+      } else if (response.status === 404 || normalizedReason.includes('not found')) {
+        throw new Error(`Modelo Gemini "${GEMINI_MODEL}" não está disponível para esta chave.`);
+      } else {
+        throw new Error(reason
+          ? `O Gemini recusou a solicitação: ${reason}`
+          : `O Gemini respondeu com HTTP ${response.status}.`);
+      }
+    } catch (error) {
+      if (error instanceof SyntaxError) {
+        lastError = new Error('O Gemini retornou uma resposta inválida.');
+      } else if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+        lastError = new Error('O Gemini demorou demais para responder. Tente novamente em instantes.');
+      } else if (error.message) {
+        lastError = error;
+      }
     }
-  );
 
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw new Error('O Gemini retornou uma resposta inválida.');
+    if (attempt < 3) {
+      await new Promise((resolve) => setTimeout(resolve, attempt * 2500));
+    }
   }
 
-  if (!response.ok) {
-    const reason = data?.error?.message;
-    throw new Error(reason
-      ? `O Gemini recusou a solicitação: ${reason}`
-      : `O Gemini respondeu com HTTP ${response.status}.`);
-  }
-
-  return data;
+  throw lastError || new Error('O Gemini não conseguiu responder agora. Tente novamente.');
 }
 
 function parseToolResult(result) {
@@ -166,13 +197,19 @@ function parseToolResult(result) {
     .map((item) => item.text)
     .join('\n');
 
-  if (result.isError) {
-    return { erro: text || 'A ferramenta MCP não conseguiu concluir a solicitação.' };
-  }
-
   try {
-    return JSON.parse(text);
+    const data = JSON.parse(text);
+    if (result.isError) {
+      return {
+        ...data,
+        erro: data.erro || 'A ferramenta MCP não conseguiu concluir a solicitação.'
+      };
+    }
+    return data;
   } catch {
+    if (result.isError) {
+      return { erro: text || 'A ferramenta MCP não conseguiu concluir a solicitação.' };
+    }
     return { resultado: text };
   }
 }
@@ -234,6 +271,9 @@ async function runChat(messages) {
     for (const part of functionCalls) {
       const { name, args } = part.functionCall;
       const result = await executeMcpTool(name, args || {});
+      if (name === 'buscar_assistencias_google_places' && result.codigo === 'BUSCA_FORA_DO_ESCOPO') {
+        return OUT_OF_SCOPE_SEARCH_ERROR;
+      }
       functionResponses.push({
         functionResponse: {
           name,
